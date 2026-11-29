@@ -13,5 +13,5 @@ h11>=0.16.0
 idna>=3.15
 
 # Security constraints (auto-updated)
-httpcore2>=2.10.0
+httpcore2>=2.16.2
 httpx2>=2.12.0
