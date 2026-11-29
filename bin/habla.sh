@@ -319,7 +319,7 @@ while [[ $# -gt 0 ]]; do
             # Detectar si es argumento de voz (alias amigable o código de idioma)
             alias_arg="${1,,}"
             case "$alias_arg" in
-                colombia*|chile*|mexico*|mexicana*|chilena*|colombiana*|argentina*|espana*|espanola*|usa*|eeuu*|italia*|italiano*|china*|chino*|salome|gonzalo|catalina|lorenzo|dalia|jorge|elena|tomas|elvira|alvaro|jenny|guy|elsa|xiaoxiao)
+                colombia*|chile*|mexico*|mexicana*|argentina*|espana*|espanola*|usa*|eeuu*|italia*|china*|chino*|salome|gonzalo|catalina|lorenzo|dalia|jorge|elena|tomas|elvira|alvaro|jenny|guy|elsa|xiaoxiao)
                     if [ "$PARSED_VOICE" = false ]; then
                         VOICE_ARG="$1"
                         PARSED_VOICE=true
