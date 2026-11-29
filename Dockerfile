@@ -26,10 +26,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt /app/
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && useradd --create-home --shell /usr/sbin/nologin appuser
 RUN python -m playwright install chromium
 
 COPY . /app/
+RUN chown -R appuser:appuser /app
+
+USER appuser
 
 CMD ["python", "bucle_pantalla_interactivo.py"]
 

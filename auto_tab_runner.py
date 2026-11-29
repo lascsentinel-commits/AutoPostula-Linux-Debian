@@ -3,11 +3,12 @@
 
 import os
 import subprocess
+import tempfile
 import time
 import sys
 
 def run_tabs_automation(num_tabs: int = 15):
-    js_path = "/tmp/test_fill.js"
+    js_path = os.path.join(tempfile.gettempdir(), "test_fill.js")
     if not os.path.exists(js_path):
         print("Script JS no encontrado.")
         return

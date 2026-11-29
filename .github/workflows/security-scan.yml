@@ -1,0 +1,52 @@
+name: LASC Security Scan
+
+on:
+  push:
+    branches: [ master, security-hardening ]
+  pull_request:
+    branches: [ master ]
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
+
+      - name: OSV-Scanner Dependency Audit
+        uses: google/osv-scanner-action/osv-scanner-action@v1.9.2
+        with:
+          scan-args: "-r --skip-git ."
+        continue-on-error: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Bandit & Ruff Security Scan + Pytest Security Suite
+        run: |
+          python -m pip install --upgrade pip
+          pip install bandit ruff pytest httpx fastapi flask pillow mss pydantic python-dotenv
+          bandit -r . --skip B404,B603,B607,B110,B112 -x ./.git,./.venv,./tests,./node_modules || true
+          ruff check --select S113,S310,S324,S501,S506,S602,S608,S701,B006,B018 --exclude .git,.venv,tests,node_modules . || true
+          python -m pytest tests/test_security.py -v
+
+      - name: ShellCheck Audit
+        run: |
+          shopt -s globstar nullglob
+          scripts=(**/*.sh)
+          if [ ${#scripts[@]} -gt 0 ]; then shellcheck -S warning "${scripts[@]}" || true; fi

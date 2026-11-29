@@ -428,12 +428,17 @@ def buscar_practicas_chile_estado(modo="practica_duoc") -> list[dict]:
             "size": 150,
             "query": {"bool": {"must": [{"match": {"Estado": "postulacion"}}]}}
         }
+        ssl_verify = os.getenv("AUTOPOSTULA_SSL_VERIFY", "true").lower() not in ("0", "false", "no")
+        api_headers = {**HEADERS, "Content-Type": "application/json"}
+        ep_key = os.getenv("EMPLEOSPUBLICOS_API_KEY", "").strip()
+        if ep_key:
+            api_headers["X-API-KEY"] = ep_key
         r = requests.post(
             "https://apisqa.empleospublicos.cl/elastic/listado_practicas2/_search",
-            headers={**HEADERS, "Content-Type": "application/json", "X-API-KEY": "cambia-este-token"},
+            headers=api_headers,
             data=json.dumps(es_payload),
             timeout=11,
-            verify=False,
+            verify=ssl_verify,
         )
         if r.status_code == 200:
             for h in r.json().get("hits", {}).get("hits", []):

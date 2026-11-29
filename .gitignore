@@ -37,3 +37,11 @@ uploads/
 
 # Logs
 *.log
+# Security hygiene
+.env.*
+!.env.example
+**/.backups/
+*.pyc
+*.sqlite*
+cv.pdf
+perfil_alumno.json

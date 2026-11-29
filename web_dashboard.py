@@ -1963,12 +1963,18 @@ class AutoPostulaHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
+    def _send_security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "no-referrer")
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Allow-Private-Network", "true")
+        self._send_security_headers()
         self.end_headers()
 
     def _send_json(self, payload, status=200):
@@ -1976,6 +1982,7 @@ class AutoPostulaHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Private-Network", "true")
+        self._send_security_headers()
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -1995,6 +2002,7 @@ class AutoPostulaHandler(BaseHTTPRequestHandler):
         if parsed.path in ("/", "/index.html"):
             body = HTML_PAGE.encode("utf-8")
             self.send_response(200)
+            self._send_security_headers()
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -2002,6 +2010,7 @@ class AutoPostulaHandler(BaseHTTPRequestHandler):
         elif parsed.path == "/memoria":
             body = MEMORY_HTML_PAGE.encode("utf-8")
             self.send_response(200)
+            self._send_security_headers()
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -2220,10 +2229,12 @@ def run():
     init_db()
     ThreadingHTTPServer.allow_reuse_address = True
     ThreadingHTTPServer.daemon_threads = True
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), AutoPostulaHandler)
+    host = os.environ.get("AUTOPOSTULA_HOST", "127.0.0.1")
+    port = int(os.environ.get("AUTOPOSTULA_PORT", str(PORT)))
+    server = ThreadingHTTPServer((host, port), AutoPostulaHandler)
     print("=" * 64)
     print(f"🎯 AutoPostula NOC Dashboard (14 Portales) activo en:")
-    print(f"   👉 http://localhost:{PORT}")
+    print(f"   👉 http://{host}:{port}")
     print("=" * 64)
     try:
         server.serve_forever()

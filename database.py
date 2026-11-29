@@ -521,16 +521,16 @@ def guardar_filtros(datos):
 def obtener_postulaciones(filtro_estado=None, filtro_portal=None):
     conn = get_conn()
     cur = conn.cursor()
-    clauses = []
-    params = []
-    if filtro_estado and filtro_estado != "Todos":
-        clauses.append("estado = ?")
-        params.append(filtro_estado)
-    if filtro_portal and filtro_portal != "Todos":
-        clauses.append("portal = ?")
-        params.append(filtro_portal)
-    where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
-    cur.execute(f"SELECT * FROM postulaciones {where_sql} ORDER BY id DESC;", tuple(params))
+    has_estado = bool(filtro_estado and filtro_estado != "Todos")
+    has_portal = bool(filtro_portal and filtro_portal != "Todos")
+    if has_estado and has_portal:
+        cur.execute("SELECT * FROM postulaciones WHERE estado = ? AND portal = ? ORDER BY id DESC;", (filtro_estado, filtro_portal))
+    elif has_estado:
+        cur.execute("SELECT * FROM postulaciones WHERE estado = ? ORDER BY id DESC;", (filtro_estado,))
+    elif has_portal:
+        cur.execute("SELECT * FROM postulaciones WHERE portal = ? ORDER BY id DESC;", (filtro_portal,))
+    else:
+        cur.execute("SELECT * FROM postulaciones ORDER BY id DESC;")
     rows = cur.fetchall()
     conn.close()
     return [dict(r) for r in rows]

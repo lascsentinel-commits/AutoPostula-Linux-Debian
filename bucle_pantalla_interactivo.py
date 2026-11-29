@@ -173,12 +173,7 @@ def obtener_ofertas_validas_pendientes(limite: int = 100, solo_id: int = None, s
         conn.close()
         return rows
 
-    filtro_portal_sql = "AND LOWER(portal) LIKE ?" if solo_portal else ""
-    query = f"""
-    SELECT *
-    FROM postulaciones
-    WHERE (estado LIKE '%Cola%' OR estado LIKE '%Lista%')
-      {filtro_portal_sql}
+    _filter_tail = """
       AND (
            LOWER(titulo) LIKE '%práctica%'
            OR LOWER(titulo) LIKE '%practica%'
@@ -220,9 +215,12 @@ def obtener_ofertas_validas_pendientes(limite: int = 100, solo_id: int = None, s
     ORDER BY (CASE WHEN created_at >= date('now', '-5 days') THEN 1 ELSE 0 END) DESC, score_duoc DESC, id DESC;
     """
     if solo_portal:
-        c.execute(query, (f"%{solo_portal.lower()}%",))
+        c.execute(
+            "SELECT * FROM postulaciones WHERE (estado LIKE '%Cola%' OR estado LIKE '%Lista%') AND LOWER(portal) LIKE ?" + _filter_tail,
+            (f"%{solo_portal.lower()}%",),
+        )
     else:
-        c.execute(query)
+        c.execute("SELECT * FROM postulaciones WHERE (estado LIKE '%Cola%' OR estado LIKE '%Lista%')" + _filter_tail)
     candidatas = [dict(r) for r in c.fetchall()]
     conn.close()
 
@@ -1110,17 +1108,15 @@ def _despachar_investigacion_async(inv_pl: dict):
     GLOBAL_BOT_CONTROL["investigate_protect_url"] = inv_pl.get("url") or ""
 
     def _post_inv(pl):
-        import urllib.request
+        import requests
         try:
-            req = urllib.request.Request(
+            resp = requests.post(
                 "http://127.0.0.1:8087/api/agente-investigador",
-                data=json.dumps(pl, ensure_ascii=False).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
+                json=pl,
+                timeout=8,
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                if resp.status == 200:
-                    GLOBAL_BOT_CONTROL["inv_status"] = "📨 Nota recibida: Agente Investigador analizando esta pestaña..."
+            if resp.status_code == 200:
+                GLOBAL_BOT_CONTROL["inv_status"] = "📨 Nota recibida: Agente Investigador analizando esta pestaña..."
         except Exception as ex:
             GLOBAL_BOT_CONTROL["inv_status"] = f"⚠️ Error llamando Agente Investigador: {str(ex)[:60]}"
             print(f"Aviso llamando Agente Investigador: {ex}")
@@ -3890,8 +3886,8 @@ async def ejecutar_bucle(segundos_revision: int = 30, max_ofertas: int = 100, so
 
     # Asegurar que el servidor de Memoria y Dashboard (puerto 8087) esté activo
     try:
-        import urllib.request
-        urllib.request.urlopen("http://localhost:8087/api/memoria", timeout=0.8)
+        import requests
+        requests.get("http://localhost:8087/api/memoria", timeout=0.8)
     except Exception:
         try:
             subprocess.Popen(

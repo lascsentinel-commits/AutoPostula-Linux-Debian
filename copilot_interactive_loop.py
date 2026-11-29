@@ -22,7 +22,7 @@ import re
 import subprocess
 import sys
 import time
-import urllib.request
+import requests
 import websockets
 from datetime import datetime
 
@@ -367,8 +367,7 @@ async def main():
     oferta = dict(row)
 
     # Buscar la pestaña activa en Brave
-    tabs_res = urllib.request.urlopen("http://localhost:9222/json/list").read().decode("utf-8")
-    tabs = json.loads(tabs_res)
+    tabs = requests.get("http://localhost:9222/json/list", timeout=5).json()
     
     target_tab = None
     for t in tabs:

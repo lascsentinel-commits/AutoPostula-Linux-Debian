@@ -14,7 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-import urllib.request
+import requests
 import websockets
 from datetime import datetime
 
@@ -239,8 +239,7 @@ async def main():
     perfil = database.obtener_perfil()
 
     # Obtener websocket de pestaña de Trabajando.cl
-    tabs_res = urllib.request.urlopen("http://localhost:9222/json/list").read().decode("utf-8")
-    tabs = json.loads(tabs_res)
+    tabs = requests.get("http://localhost:9222/json/list", timeout=5).json()
     target_tab = next((t for t in tabs if "trabajando" in t.get("url", "")), tabs[0])
     ws_url = target_tab["webSocketDebuggerUrl"]
 
