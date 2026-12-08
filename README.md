@@ -21,6 +21,16 @@ Sistema de postulación asistida con IA sobre pantalla real para ofertas de **Pr
 
 ---
 
+## 🌐 Estado Real de los 14 Portales Soportados
+
+Clasificación verificada según el motor actual (`modules/scrapers.py`, `modules/auto_applier.py` y `bucle_pantalla_interactivo.py`):
+
+| Nivel de Automatización | Portales (14 en total) | Qué hace AutoPostula hoy |
+| :--- | :--- | :--- |
+| **🟢 100% Automática** *(6 portales, con sesión iniciada en Brave)* | 1. **FirstJob**<br>2. **Laborum Chile**<br>3. **Computrabajo**<br>4. **Trabajando.cl**<br>5. **Get on Board**<br>6. **ChileTrabajos** | Abre la oferta, responde preguntas con IA + memoria `/memoria`, adjunta/actualiza CV (`Jobi` en Laborum), envía la postulación y verifica confirmación real (`/candidate/postapply`, `¡Felicidades! Postulaste correctamente`, `Ver tu postulación`). |
+| **🟡 Semi-manual / Asistida** *(5 portales)* | 7. **LinkedIn Jobs**<br>8. **DuocLaboral**<br>9. **Indeed Chile**<br>10. **Talent.com (ATS: Workday, Buk, AIRA, Pandape, Greenhouse, Lever)**<br>11. **Reqlut Chile** | Extrae las ofertas, abre la pestaña y autocompleta campos/respuestas cuando es posible, pero **pausa automáticamente** si aparece CAPTCHA/Turnstile (`DuocLaboral`, `Indeed`), verificación 2FA o formularios ATS externos que exigen crear cuenta o validar un paso humano. En Workday automatiza pasos 2..5. |
+| **🔵 100% Manual** *(3 portales estatales)* | 12. **BNE (`bne.gob.cl`)**<br>13. **Prácticas Chile (Estado)**<br>14. **Empleos Públicos (Estado)** | El scraper los indexa y los muestra en el visor «Revisar Válidas (14 Portales)», pero la postulación es **100% manual** porque exigen autenticación estatal con **ClaveÚnica** (no se automatiza por seguridad). |
+
 ## ⚡ Instalación Rápida en Debian / Ubuntu (1 Comando)
 
 ```bash
@@ -121,3 +131,25 @@ Revisa el archivo **[`CUESTIONARIO_ALUMNO_PRACTICAS.md`](./CUESTIONARIO_ALUMNO_P
 - **Laborum** (`laborum.cl`)
 - **ChileTrabajos** (`chiletrabajos.cl`)
 - **Prácticas Chile / Servicio Civil** (`practicaschile.cl`)
+
+---
+
+## 🛡️ Capa de Seguridad y Mantenimiento Automatizado
+
+Este repositorio cuenta con auditoría continua en GitHub Actions (`.github/workflows/security-scan.yml`) usando **únicamente herramientas 100% gratuitas / open-source**:
+
+- **Detección de secretos:** `gitleaks` CLI `v8.30.1` (licencia MIT, sin cuotas ni llaves comerciales).
+- **Auditoría de dependencias (CVE):** `google/osv-scanner-action` `v2.7.1` (Apache-2.0) contra la base pública OSV.
+- **Análisis estático y pruebas:** `Bandit`, `Ruff` (reglas de seguridad), `ShellCheck` (scripts `.sh`) y `Pytest` (`tests/`).
+- **Actualizaciones semanales:** `.github/dependabot.yml` para acciones, contenedores y dependencias.
+
+> **📌 Regla obligatoria de mantenimiento:** Cada vez que se agregue una funcionalidad, portal o mejora de seguridad, se **debe actualizar también este `README.md`** en el mismo cambio o Pull Request.
+
+---
+
+## 🤝 Cómo Contribuir (Humanos e IA)
+
+¡Las mejoras de la comunidad y las propuestas asistidas por **IA** (Claude, Antigravity, Cursor, Copilot, ChatGPT) son bienvenidas mediante **Fork + Pull Request**!
+
+- Lee la guía paso a paso en [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+- Nadie modifica la rama principal directamente: envía tu PR desde un Fork y el Owner lo revisará tras pasar los escáneres gratuitos de seguridad.
