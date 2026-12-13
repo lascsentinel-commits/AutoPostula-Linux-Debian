@@ -6,7 +6,7 @@ requests>=2.34.2
 beautifulsoup4>=4.12.3
 edge-tts>=7.3.1
 # Security constraints for transitive deps
-aiohttp>=3.14.4
+aiohttp>=3.14.5
 anyio>=4.14.2
 certifi>=2026.10.18
 h11>=0.16.0
