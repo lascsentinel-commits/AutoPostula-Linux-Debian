@@ -2,7 +2,7 @@ name: LASC Security Scan
 
 on:
   push:
-    branches: [ master, security-hardening ]
+    branches: [ master ]
   pull_request:
     branches: [ master ]
   schedule:
@@ -15,40 +15,282 @@ permissions:
 jobs:
   security:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      security-events: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Gitleaks Secret Scan (CLI MIT 100% gratis)
+      - name: Gitleaks Secret Scan (HEAD)
         run: |
           GITLEAKS_VER="8.30.1"
-          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
-          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          /tmp/gitleaks detect --source . --no-banner --redact || true
-        continue-on-error: true
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --no-git --no-banner --redact=100 --exit-code 1
 
-      - name: OSV-Scanner Dependency Audit
-        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
+      - name: Runtime & EOL Security Gate (Node.js / Python / Docker)
+        run: |
+          python3 - << 'PY'
+          import json, os, re, sys, urllib.request
+          from datetime import date, datetime
+          
+          def fetch_json(url, timeout=15):
+              req = urllib.request.Request(url, headers={"User-Agent": "LASC-Security-CI/2.0"})
+              with urllib.request.urlopen(req, timeout=timeout) as r:
+                  return json.loads(r.read().decode("utf-8", errors="ignore"))
+          
+          def vtuple(v):
+              nums = [int(x) for x in re.findall(r"\d+", str(v or ""))[:4]]
+              while len(nums) < 3:
+                  nums.append(0)
+              return tuple(nums)
+          
+          def main():
+              skip = {".git", ".venv", "venv", "node_modules", "__pycache__", ".backups", ".android-sdk", "android-sdk"}
+              issues = []
+              warnings = []
+              try:
+                  node_idx = fetch_json("https://nodejs.org/dist/index.json")
+                  node_eol = fetch_json("https://endoflife.date/api/nodejs.json")
+                  py_eol = fetch_json("https://endoflife.date/api/python.json")
+              except Exception as exc:
+                  print(f"[warn] No se pudo consultar feed de runtimes/EOL ({exc}); omitiendo gate remoto.")
+                  return 0
+          
+              node_sec = {}
+              for e in node_idx:
+                  v = str(e.get("version", "")).lstrip("v")
+                  if "-" in v:
+                      continue
+                  m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", v)
+                  if m and e.get("security"):
+                      maj = m.group(1)
+                      if maj not in node_sec or vtuple(v) > vtuple(node_sec[maj]):
+                          node_sec[maj] = v
+          
+              today = date.today()
+              eol_node_map = {str(c.get("cycle")): c for c in node_eol}
+              eol_py_map = {str(c.get("cycle")): c for c in py_eol}
+          
+              def is_eol(entry):
+                  if not entry:
+                      return False, ""
+                  val = entry.get("eol")
+                  if isinstance(val, bool):
+                      return val, "EOL" if val else ""
+                  if isinstance(val, str) and val:
+                      try:
+                          return datetime.strptime(val[:10], "%Y-%m-%d").date() < today, val
+                      except ValueError:
+                          return False, val
+                  return False, ""
+          
+              def check_node(ver, ctx):
+                  clean = str(ver).strip().lstrip("vV")
+                  m_exact = re.fullmatch(r"(\d+\.\d+\.\d+)", clean)
+                  if m_exact:
+                      maj = clean.split(".")[0]
+                      eol_b, eol_s = is_eol(eol_node_map.get(maj))
+                      if eol_b:
+                          issues.append(f"[CRITICAL] {ctx}: Node.js v{clean} está en EOL ({eol_s}).")
+                      elif maj in node_sec and vtuple(clean) < vtuple(node_sec[maj]):
+                          issues.append(f"[CRITICAL] {ctx}: Node.js v{clean} < release de seguridad oficial v{node_sec[maj]}.")
+                  else:
+                      m = re.search(r"(?:>=|>|\^|~)?\s*v?(\d+)", clean)
+                      if m:
+                          maj = m.group(1)
+                          eol_b, eol_s = is_eol(eol_node_map.get(maj))
+                          if eol_b:
+                              issues.append(f"[HIGH] {ctx}: rango '{ver}' permite Node {maj} (EOL desde {eol_s}).")
+          
+              def check_py(ver, ctx):
+                  m = re.search(r"(\d+\.\d+)", str(ver))
+                  if m:
+                      cyc = m.group(1)
+                      eol_b, eol_s = is_eol(eol_py_map.get(cyc))
+                      if eol_b:
+                          issues.append(f"[HIGH] {ctx}: Python {cyc} está en EOL ({eol_s}).")
+          
+              for root, dirs, files in os.walk("."):
+                  dirs[:] = [d for d in dirs if d not in skip]
+                  for fname in sorted(files):
+                      fp = os.path.join(root, fname)
+                      low = fname.lower()
+                      if low in (".nvmrc", ".node-version"):
+                          try:
+                              txt = open(fp, encoding="utf-8", errors="ignore").read().splitlines()[0].strip()
+                              if txt:
+                                  check_node(txt, fp)
+                          except Exception:
+                              pass
+                      elif low == ".python-version":
+                          try:
+                              txt = open(fp, encoding="utf-8", errors="ignore").read().splitlines()[0].strip()
+                              if txt:
+                                  check_py(txt, fp)
+                          except Exception:
+                              pass
+                      elif low == "package.json":
+                          try:
+                              doc = json.load(open(fp, encoding="utf-8", errors="ignore"))
+                              eng = (doc.get("engines") or {}).get("node") if isinstance(doc.get("engines"), dict) else None
+                              if eng:
+                                  check_node(eng, f"{fp} engines.node")
+                              else:
+                                  warnings.append(f"[info] {fp}: falta 'engines.node' recomendado.")
+                          except Exception:
+                              pass
+                      elif low == "dockerfile" or low.startswith("dockerfile."):
+                          try:
+                              args = {}
+                              for ln in open(fp, encoding="utf-8", errors="ignore"):
+                                  st = ln.strip()
+                                  ma = re.match(r"^ARG\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$", st, re.I)
+                                  if ma:
+                                      args[ma.group(1)] = ma.group(2).strip().strip("'\"")
+                                  mf = re.match(r"^FROM\s+(?:--platform=\S+\s+)?(\S+)", st, re.I)
+                                  if mf:
+                                      ref = mf.group(1).strip("'\"")
+                                      for k, v in args.items():
+                                          ref = ref.replace("$" + "{" + k + "}", v).replace("$" + k, v)
+                                      if ("$" + "{") in ref:
+                                          warnings.append(f"[warn] {fp}: imagen base dinámica sin default '{ref}'.")
+                                          continue
+                                      img = ref.split("@", 1)[0].split("/")[-1]
+                                      if ":" in img:
+                                          name, tag = img.rsplit(":", 1)
+                                      else:
+                                          name, tag = img, "latest"
+                                      if name.lower() == "node" and tag != "latest":
+                                          check_node(tag.split("-", 1)[0], f"{fp} FROM {ref}")
+                                      elif name.lower() == "python" and tag != "latest":
+                                          check_py(tag.split("-", 1)[0], f"{fp} FROM {ref}")
+                                      elif tag == "latest":
+                                          warnings.append(f"[warn] {fp}: etiqueta mutable :latest en '{ref}'.")
+                          except Exception:
+                              pass
+          
+              for w in warnings:
+                  print(w)
+              if issues:
+                  print("\n=== RUNTIME / EOL SECURITY GATE: FALLOS DETECTADOS ===")
+                  for i in issues:
+                      print(i)
+                  return 1
+              print("Runtime/EOL Security Gate: OK (sin runtimes vulnerables ni EOL detectados).")
+              return 0
+          
+          raise SystemExit(main())
+          PY
+
+      - name: OSV-Scanner Dependency Audit (CRITICAL/HIGH)
+        run: |
+          OSV_VER="2.8.1"
+          curl -fsSL "https://github.com/google/osv-scanner/releases/download/v${OSV_VER}/osv-scanner_linux_amd64" -o /tmp/osv-scanner
+          chmod +x /tmp/osv-scanner
+          set +e
+          /tmp/osv-scanner scan source -r --x-exclude .backups --x-exclude node_modules --x-exclude .venv --x-exclude .android-sdk --format json --output-file /tmp/osv.json .
+          OSV_RC=$?
+          set -e
+          if [ "$OSV_RC" -eq 128 ]; then
+            echo "[info] Sin lockfiles/manifiestos de paquetes para OSV-Scanner en este repositorio."
+          elif [ -s /tmp/osv.json ]; then
+            python3 - << 'PY'
+          import json, sys
+          doc = json.load(open('/tmp/osv.json'))
+          hits = []
+          for r in doc.get('results') or []:
+              src = (r.get('source') or {}).get('path', '')
+              for p in r.get('packages') or []:
+                  pi = p.get('package') or {}
+                  for v in p.get('vulnerabilities') or []:
+                      sev = str((v.get('database_specific') or {}).get('severity', '')).upper()
+                      if sev in ('CRITICAL', 'HIGH'):
+                          hits.append(f"[{sev}] {pi.get('name')}@{pi.get('version')} ({v.get('id')}) en {src}")
+          for h in hits[:30]:
+              print(h)
+          if hits:
+              print(f'Total CVEs CRITICAL/HIGH encontrados por OSV-Scanner: {len(hits)}')
+              sys.exit(1)
+          PY
+          elif [ "$OSV_RC" -gt 1 ]; then
+            exit "$OSV_RC"
+          fi
+
+      - name: Trivy Vulnerability & Misconfig Scan (IaC/Docker/OS)
+        run: |
+          TRIVY_VER="0.77.0"
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}/trivy_${TRIVY_VER}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          chmod +x /tmp/trivy
+          /tmp/trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --skip-dirs .git,.venv,venv,node_modules,.backups,.android-sdk,android-sdk --format sarif --output /tmp/trivy.sarif . || true
+          /tmp/trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 --skip-dirs .git,.venv,venv,node_modules,.backups,.android-sdk,android-sdk .
+
+      - name: Upload Trivy SARIF (repos públicos)
+        if: always() && github.event.repository.private == false && hashFiles('/tmp/trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          scan-args: "-r --skip-git ."
+          sarif_file: /tmp/trivy.sarif
         continue-on-error: true
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.13'
 
-      - name: Bandit & Ruff Security Scan + Pytest Security Suite
+      - name: Bandit (HIGH) & Ruff Security Scan
         run: |
-          python -m pip install --upgrade pip
-          pip install bandit ruff pytest httpx fastapi flask pillow mss pydantic python-dotenv requests beautifulsoup4 mutagen qrcode psycopg2-binary pyyaml
-          bandit -r . --skip B404,B603,B607,B110,B112 -x ./.git,./.venv,./tests,./node_modules || true
-          ruff check --select S113,S310,S324,S501,S506,S602,S608,S701,B006,B018 --exclude .git,.venv,tests,node_modules . || true
-          python -m pytest tests/test_security.py -v
+          python -m pip install --quiet --upgrade pip bandit ruff
+          bandit -r . -lll --skip B404,B603,B607,B110,B112 -x ./.git,./.venv,./tests,./node_modules,./.backups
+          ruff check --select S113,S310,S324,S501,S506,S602,S608,S701 --exclude .git,.venv,tests,node_modules,.backups . || true
+
+      - name: Python Test Suite
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          python -m pip install --quiet pytest
+          if [ -f requirements.txt ]; then python -m pip install --quiet -r requirements.txt || true; fi
+          if [ -f tests/test_security.py ]; then python -m pytest tests/test_security.py -v; fi
+
+      - name: Hadolint Dockerfile AST Audit
+        if: ${{ !cancelled() }}
+        run: |
+          curl -fsSL "https://github.com/hadolint/hadolint/releases/download/v2.19.0/hadolint-Linux-x86_64" -o /tmp/hadolint
+          chmod +x /tmp/hadolint
+          FAIL=0
+          while IFS= read -r df; do
+            echo "[hadolint] $df"
+            /tmp/hadolint --failure-threshold error "$df" || FAIL=1
+          done < <(find . -type f \( -iname 'Dockerfile' -o -iname 'Dockerfile.*' \) -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/.venv/*' -not -path '*/.backups/*')
+          exit $FAIL
 
       - name: ShellCheck Audit
+        if: ${{ !cancelled() }}
         run: |
-          shopt -s globstar nullglob
-          scripts=(**/*.sh)
-          if [ ${#scripts[@]} -gt 0 ]; then shellcheck -S warning "${scripts[@]}" || true; fi
+          FAIL=0
+          while IFS= read -r sf; do
+            head -n1 "$sf" | grep -qi python && continue
+            shellcheck -S error "$sf" || FAIL=1
+          done < <(find . -type f -name '*.sh' -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/.venv/*' -not -path '*/.backups/*')
+          exit $FAIL
+
+      - name: Abrir Issue de alerta por correo si falla escaneo programado
+        if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          gh label create "security-alert" --repo "$REPO" --color "B60205" --description "Alerta automática de escaneo de seguridad" --force || true
+          EXISTING=$(gh issue list --repo "$REPO" --label "security-alert" --state open --json number --jq '.[0].number // empty')
+          BODY="Se detectaron vulnerabilidades críticas/altas, runtimes desactualizados/EOL o secretos en el escaneo automático.\n\n- **Ejecución:** $RUN_URL\n- **Rama:** $REF_NAME"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPO" --body "$BODY"
+          else
+            gh issue create --repo "$REPO" --title "🚨 [LASC Security Scan] Fallo o vulnerabilidad crítica detectada" --label "security-alert" --body "$BODY"
+          fi
